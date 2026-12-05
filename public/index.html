@@ -3,7 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Phòng thí nghiệm Y-âng – Giao thoa ánh sáng</title>
+  <title>Làng Y-âng – Giao thoa ánh sáng</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=VT323&display=swap">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -11,43 +13,59 @@
 
   <!-- HUD -->
   <aside id="hud-quest" class="panel hidden">
+    <div class="who"><canvas id="me-face" width="48" height="48"></canvas><div><b id="me-name"></b><div id="q-score"></div></div></div>
     <h2 id="q-head">Nhiệm vụ</h2>
     <ul id="q-steps"></ul>
-    <p id="q-score"></p>
   </aside>
-  <aside id="hud-board" class="panel hidden">
-    <h2>Online: <span id="online">0</span></h2>
-    <ol id="board"></ol>
+  <aside id="hud-right" class="hidden">
+    <div class="panel"><h2>Đang online: <span id="online">0</span></h2><ol id="board"></ol></div>
+    <div class="panel mini"><canvas id="minimap" width="192" height="144"></canvas></div>
   </aside>
+  <div id="chat" class="hidden">
+    <div id="chatlog"></div>
+    <input id="chat-in" maxlength="80" placeholder="Nhấn Enter để chat..." autocomplete="off">
+  </div>
   <div id="prompt" class="hidden"></div>
   <div id="toast" class="hidden"></div>
-  <div id="help" class="hidden">WASD / ← ↑ ↓ → di chuyển · E tương tác · Esc đóng cửa sổ</div>
+  <div id="help" class="hidden">WASD / mũi tên: đi · E: nói chuyện / thí nghiệm · C: đổi trang phục · Enter: chat</div>
 
-  <!-- Màn hình vào game -->
-  <div id="join" class="overlay">
-    <form id="join-form" class="window" autocomplete="off">
-      <h1>Phòng thí nghiệm Y-âng</h1>
-      <p>Cùng các bạn khác làm thí nghiệm giao thoa ánh sáng trong một thế giới chung. Chỉnh <b>λ, a, D</b>, quan sát vân sáng – vân tối rồi trả lời câu hỏi để lên bảng xếp hạng.</p>
-      <label for="name">Tên nhân vật</label>
-      <input id="name" maxlength="14" placeholder="Ví dụ: Lan 12A1" required>
-      <p id="join-err" class="err"></p>
-      <button class="btn" type="submit">Vào phòng thí nghiệm</button>
-    </form>
-  </div>
-
-  <!-- Hội thoại NPC -->
-  <div id="dialog" class="overlay hidden">
-    <div class="window">
-      <h2 id="dlg-title"></h2>
-      <p id="dlg-text"></p>
-      <div class="row">
-        <button id="dlg-ok" class="btn">OK</button>
-        <button id="dlg-close" class="btn ghost">Đóng</button>
+  <!-- Hộp thoại NPC -->
+  <div id="talk" class="hidden">
+    <div class="talk-box">
+      <canvas id="talk-face" width="96" height="96"></canvas>
+      <div class="talk-main">
+        <div class="talk-name"><b id="talk-name"></b> <span id="talk-role"></span></div>
+        <p id="talk-text"></p>
+        <div class="row" id="talk-actions"></div>
       </div>
     </div>
   </div>
 
-  <!-- Bảng điều khiển thí nghiệm Y-âng -->
+  <!-- Tạo nhân vật / vào game -->
+  <div id="join" class="overlay">
+    <form id="join-form" class="window creator-window" autocomplete="off">
+      <h1>Làng Y-âng</h1>
+      <p class="lead">Tạo nhân vật, vào làng, giúp dân làng giải thích hiện tượng giao thoa ánh sáng bằng thí nghiệm Y-âng.</p>
+      <label for="name">Tên nhân vật</label>
+      <input id="name" maxlength="14" placeholder="Ví dụ: Lan 12A1" required>
+      <div id="cr-slot"></div>
+      <div class="row join-row"><button class="btn" type="submit">Vào làng</button><span id="join-err" class="err"></span></div>
+    </form>
+  </div>
+
+  <!-- Tủ đồ: đổi trang phục khi đang chơi -->
+  <div id="wardrobe" class="overlay hidden">
+    <div class="window creator-window">
+      <h2>Tủ đồ</h2>
+      <div id="wd-slot"></div>
+      <div class="row">
+        <button id="wd-save" class="btn">Lưu</button>
+        <button id="wd-close" class="btn ghost">Đóng</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bàn thí nghiệm Y-âng -->
   <div id="lab" class="overlay hidden">
     <div class="window wide">
       <h2>Thí nghiệm khe Y-âng</h2>
@@ -85,6 +103,7 @@
 
   <script src="/socket.io/socket.io.js"></script>
   <script src="/shared/world.js"></script>
+  <script src="sprites.js"></script>
   <script src="game.js"></script>
 </body>
 </html>

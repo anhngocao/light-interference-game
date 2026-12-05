@@ -62,15 +62,14 @@ const QUESTIONS = [
 ];
 
 /* ---------- Trạng thái người chơi ---------- */
-const COLORS = ['#e74c3c', '#3498db', '#2ecc71', '#f1c40f', '#9b59b6', '#e67e22', '#1abc9c', '#ff6fb5'];
 const DIRS = ['up', 'down', 'left', 'right'];
 const MAX_SPEED = 150;            // px/giây (client chạy 110) – chừa dung sai mạng
 const players = new Map();        // socket.id -> player
 const saved = new Map();          // tên(lowercase) -> tiến độ (giữ khi F5 / reconnect, mất khi tắt server)
 const TOTAL = World.STAGES.length;
 
-const publicPlayer = p => ({ id: p.id, name: p.name, color: p.color, x: p.x, y: p.y, dir: p.dir, score: p.score, stage: p.stage });
-const questState = p => ({ stage: p.stage, started: p.started, observed: p.observed, finished: p.stage >= TOTAL, score: p.score });
+const publicPlayer = p => ({ id: p.id, name: p.name, look: p.look, x: p.x, y: p.y, dir: p.dir, score: p.score, stage: p.stage });
+const questState = p => ({ stage: p.stage, accepted: p.accepted, observed: p.observed, finished: p.stage >= TOTAL, score: p.score });
 const dist = (p, o) => Math.hypot(p.x - o.x, p.y - o.y);
 
 function roster() {
@@ -81,12 +80,24 @@ function roster() {
   return { online: list.length, players: list.map(publicPlayer), board };
 }
 const broadcastRoster = () => io.emit('roster', roster());
-const persist = p => saved.set(p.name.toLowerCase(), { score: p.score, stage: p.stage, started: p.started });
+const persist = p => saved.set(p.name.toLowerCase(), { score: p.score, stage: p.stage, accepted: p.accepted });
 
 function cleanName(raw) {
   const n = String(raw || '').replace(/[^\p{L}\p{N} _.-]/gu, '').trim().slice(0, 14);
   return n || 'HS' + Math.floor(1000 + Math.random() * 9000);
 }
+
+/* Kiểm tra ngoại hình do client gửi: chỉ nhận số nguyên trong giới hạn */
+function cleanLook(raw) {
+  const L = Object.assign({}, World.DEFAULT_LOOK), r = raw && typeof raw === 'object' ? raw : {};
+  for (const k of Object.keys(World.LIMITS)) {
+    const v = Number(r[k]);
+    if (Number.isInteger(v) && v >= 0 && v < World.LIMITS[k]) L[k] = v;
+  }
+  L.print = String(r.print === undefined ? L.print : r.print).replace(/[^0-9]/g, '').slice(0, 2);
+  return L;
+}
+const stageNpc = p => World.npcById(World.STAGES[p.stage].npc);
 
 io.on('connection', socket => {
   let p = null;
@@ -98,12 +109,12 @@ io.on('connection', socket => {
       socket.emit('join:error', 'Tên "' + name + '" đang có người dùng. Hãy chọn tên khác.');
       return;
     }
-    const prev = saved.get(name.toLowerCase()) || { score: 0, stage: 0, started: false };
+    const prev = saved.get(name.toLowerCase()) || { score: 0, stage: 0, accepted: false };
     p = {
-      id: socket.id, name, color: COLORS[Math.floor(Math.random() * COLORS.length)],
-      x: World.SPAWN.x + (Math.random() - 0.5) * 40, y: World.SPAWN.y + (Math.random() - 0.5) * 20,
+      id: socket.id, name, look: cleanLook(data && data.look), lastChat: 0,
+      x: World.SPAWN.x + (Math.random() - 0.5) * 60, y: World.SPAWN.y + (Math.random() - 0.5) * 30,
       dir: 'down', moving: false, lastMove: Date.now(),
-      score: prev.score, stage: prev.stage, started: prev.started,
+      score: prev.score, stage: prev.stage, accepted: prev.accepted,
       observed: false, asking: false, wrong: 0
     };
     if (World.blocked(p.x, p.y)) { p.x = World.SPAWN.x; p.y = World.SPAWN.y; }
@@ -129,29 +140,31 @@ io.on('connection', socket => {
     p.moving = !!m.moving;
   });
 
-  /* ----- Nhiệm vụ ----- */
-  socket.on('quest:start', () => {
-    if (!p || dist(p, World.NPC) > 90) return;
-    p.started = true; persist(p);
+  /* ----- Nhiệm vụ: gặp NPC nhận việc -> thí nghiệm -> quay lại NPC trả lời ----- */
+  socket.on('quest:accept', () => {
+    if (!p || p.stage >= TOTAL || p.accepted) return;
+    if (dist(p, stageNpc(p)) > 100) return socket.emit('toast', { type: 'err', text: 'Bạn đứng quá xa người dân làng này.' });
+    p.accepted = true; persist(p);
     socket.emit('quest:state', questState(p));
+    socket.emit('toast', { type: 'ok', text: 'Đã nhận nhiệm vụ! Hãy tới Nhà thí nghiệm Y-âng.' });
   });
 
   socket.on('quest:observe', e => {
     if (!p || !e) return;
-    if (!p.started) return socket.emit('toast', { type: 'err', text: 'Hãy gặp GS. Young để nhận nhiệm vụ trước.' });
+    if (!p.accepted) return socket.emit('toast', { type: 'err', text: 'Hãy gặp dân làng để nhận nhiệm vụ trước.' });
     if (p.stage >= TOTAL) return;
-    if (dist(p, World.STATION) > World.STATION.r + 40) return socket.emit('toast', { type: 'err', text: 'Bạn đứng quá xa Trạm khe Y-âng.' });
+    if (dist(p, World.STATION) > World.STATION.r + 40) return socket.emit('toast', { type: 'err', text: 'Bạn đứng quá xa bàn thí nghiệm Y-âng.' });
     const t = World.STAGES[p.stage].target;
     const ok = Math.abs(+e.lambda - t.lambda) < 1 && Math.abs(+e.a - t.a) < 0.001 && Math.abs(+e.D - t.D) < 0.001;
     if (!ok) return socket.emit('toast', { type: 'err', text: 'Thông số chưa đúng với yêu cầu nhiệm vụ.' });
     p.observed = true;
     socket.emit('quest:state', questState(p));
-    socket.emit('toast', { type: 'ok', text: 'Đã ghi nhận! Hãy đến địa điểm được đánh dấu.' });
+    socket.emit('toast', { type: 'ok', text: 'Đã ghi nhận! Hãy quay lại gặp ' + stageNpc(p).name + '.' });
   });
 
-  socket.on('quest:arrive', () => {
+  socket.on('quest:ask', () => {
     if (!p || p.stage >= TOTAL || !p.observed) return;
-    if (dist(p, World.STAGES[p.stage].dest) > 72) return socket.emit('toast', { type: 'err', text: 'Bạn chưa tới đúng địa điểm.' });
+    if (dist(p, stageNpc(p)) > 100) return socket.emit('toast', { type: 'err', text: 'Bạn chưa tới chỗ ' + stageNpc(p).name + '.' });
     p.asking = true;
     const q = QUESTIONS[p.stage];
     socket.emit('quest:question', { stage: p.stage, title: World.STAGES[p.stage].title, q: q.q, options: q.options });
@@ -164,7 +177,7 @@ io.on('connection', socket => {
     if (!q || !Number.isInteger(idx) || idx < 0 || idx >= q.options.length) return;
     if (idx === q.answer) {
       const points = Math.max(25, 100 - 25 * p.wrong);
-      p.score += points; p.stage++; p.observed = false; p.asking = false; p.wrong = 0;
+      p.score += points; p.stage++; p.accepted = false; p.observed = false; p.asking = false; p.wrong = 0;
       persist(p);
       socket.emit('quest:result', { correct: true, points, explanation: q.explain, ...questState(p) });
       broadcastRoster();
@@ -172,6 +185,17 @@ io.on('connection', socket => {
       p.wrong++;
       socket.emit('quest:result', { correct: false, choice: idx, hint: q.hint, ...questState(p) });
     }
+  });
+
+  /* Đổi trang phục khi đang chơi, và chat bong bóng */
+  socket.on('look', l => { if (!p) return; p.look = cleanLook(l); broadcastRoster(); });
+  socket.on('chat', t => {
+    if (!p) return;
+    const text = String(t || '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 80);
+    const now = Date.now();
+    if (!text || now - p.lastChat < 800) return;
+    p.lastChat = now;
+    io.emit('chat', { id: p.id, name: p.name, text });
   });
 
   socket.on('quest:cancel', () => { if (p) p.asking = false; });
@@ -193,5 +217,5 @@ setInterval(() => {
 }, 66);
 
 server.listen(PORT, () => {
-  console.log(`Game giao thoa ánh sáng đang chạy tại http://localhost:${PORT}`);
+  console.log(`Làng Y-âng đang chạy tại http://localhost:${PORT}`);
 });
