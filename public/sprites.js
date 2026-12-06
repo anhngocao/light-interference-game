@@ -233,6 +233,15 @@ function drawTile(c, ch, tx, ty) {
       { const near = n => 'W'.includes(World.tileAt(tx + n[0], ty + n[1]));
         if (!near([0, -1])) P(0, 0, 32, 3, '#9bd0ff'); if (!near([0, 1])) P(0, 29, 32, 3, '#1f4f8a'); if (!near([-1, 0])) P(0, 0, 3, 32, '#7fbaf0'); if (!near([1, 0])) P(29, 0, 3, 32, '#1f4f8a'); }
       if (rnd(tx, ty, 8) > 0.82) { P(10, 10, 10, 8, '#2e8a45'); P(12, 8, 6, 2, '#3aa356'); P(18, 12, 2, 2, '#ff9ec0'); P(14, 11, 2, 2, '#ffd0e0'); } break;
+    case 'u': { // suối nông: nước trong, đáy sỏi, bờ cát (hiệu ứng dòng chảy vẽ động trong game.js)
+      P(0, 0, 32, 32, '#6fb7e6'); P(0, 0, 32, 32, ((tx + ty) % 2) ? '#68b0e0' : '#76bde9');
+      speck(5, ['#8fcff2', '#5ca3d4', '#c9b98a'], 3);
+      const isW = n => 'uW'.includes(World.tileAt(tx + n[0], ty + n[1]));
+      if (!isW([0, -1])) { P(0, 0, 32, 4, '#e2d3a0'); P(0, 4, 32, 2, '#a8d8f4'); }
+      if (!isW([0, 1])) { P(0, 28, 32, 4, '#e2d3a0'); P(0, 26, 32, 2, '#a8d8f4'); }
+      if (!isW([-1, 0])) { P(0, 0, 4, 32, '#e2d3a0'); P(4, 0, 2, 32, '#a8d8f4'); }
+      if (!isW([1, 0])) { P(28, 0, 4, 32, '#e2d3a0'); P(26, 0, 2, 32, '#a8d8f4'); }
+      break; }
     case 'a': P(0, 0, 32, 32, '#7a5233'); for (let i = 0; i < 4; i++) { P(0, i * 8 + 5, 32, 3, '#5e3d24'); P(0, i * 8, 32, 2, '#8d6140'); for (let k = 0; k < 4; k++) if (rnd(tx * 4 + k, ty * 4 + i, 5) > 0.2) { const a = k * 8 + 2; P(a, i * 8 - 1, 1, 3, '#58b04a'); P(a - 1, i * 8 - 2, 3, 1, '#78d062'); P(a + 2, i * 8, 2, 1, '#58b04a'); } } break;
     case 'A': P(0, 0, 32, 32, '#9a7a3e'); for (let i = 0; i < 4; i++) for (let k = 0; k < 6; k++) { const a = k * 5 + 1, b = i * 8 + 2; P(a, b + 2, 1, 6, '#b8923c'); P(a - 1, b, 3, 3, '#e6c050'); P(a, b - 1, 1, 1, '#f3d878'); } break;
     case 'P': P(0, 0, 32, 32, ((tx + ty) % 2) ? '#5fa3b8' : '#589cb0'); P(0, 0, 32, 2, '#7cbfd2'); for (let i = 0; i < 3; i++) for (let k = 0; k < 4; k++) { const a = k * 8 + 3, b = i * 10 + 4; P(a, b + 2, 1, 5, '#2f8a3a'); P(a - 2, b, 1, 4, '#4fae52'); P(a + 2, b + 1, 1, 4, '#4fae52'); P(a, b - 1, 1, 4, '#6cc766'); } break;
@@ -283,13 +292,15 @@ function makeTree(v) {
 }
 const TREE_SPRITES = [0, 1, 2].map(makeTree);
 
-/* Bản đồ thu nhỏ: 3px / ô */
+/* Bản đồ thu nhỏ: sz px / ô (3 cho minimap, 10 cho bản đồ lớn) */
 const MINI = { g: '#4c9a3e', t: '#2d6a2b', s: '#2f7a35', p: '#c9a96b', c: '#a9acb8', W: '#2f6fb5', o: '#b07a46', q: '#9a9fae', y: '#262a44', v: '#c24a52',
   h: '#7a4f2a', k: '#7a4f2a', r: '#a24a3a', w: '#5a4a6a', d: '#7a4a2a', a: '#7a5233', A: '#e6c050', P: '#5fa3b8', e: '#a0693a', H: '#e0b84e' };
-function buildMini() {
-  const cv = document.createElement('canvas'); cv.width = W * 3; cv.height = H * 3;
+MINI.u = '#8fd0f5';
+function buildMini(sz) {
+  sz = sz || 3;
+  const cv = document.createElement('canvas'); cv.width = W * sz; cv.height = H * sz;
   const c = cv.getContext('2d');
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { c.fillStyle = MINI[World.tileAt(x, y)] || '#6a5a4a'; c.fillRect(x * 3, y * 3, 3, 3); }
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { c.fillStyle = MINI[World.tileAt(x, y)] || '#6a5a4a'; c.fillRect(x * sz, y * sz, sz, sz); }
   return cv;
 }
 

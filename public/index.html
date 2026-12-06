@@ -11,23 +11,39 @@
 <body>
   <canvas id="game"></canvas>
 
-  <!-- HUD -->
+  <!-- HUD trái: nhân vật, huy hiệu, nhiệm vụ -->
   <aside id="hud-quest" class="panel hidden">
     <div class="who"><canvas id="me-face" width="48" height="48"></canvas><div><b id="me-name"></b><div id="q-score"></div></div></div>
+    <div id="badges" aria-label="Huy hiệu"></div>
     <h2 id="q-head">Nhiệm vụ</h2>
     <ul id="q-steps"></ul>
   </aside>
+
+  <!-- HUD phải: bảng xếp hạng + minimap -->
   <aside id="hud-right" class="hidden">
-    <div class="panel"><h2>Đang online: <span id="online">0</span></h2><ol id="board"></ol></div>
-    <div class="panel mini"><canvas id="minimap" width="192" height="144"></canvas></div>
+    <div class="panel"><h2>Xếp hạng · online <span id="online">0</span></h2><ol id="board"></ol><div id="myrank"></div></div>
+    <div class="panel mini"><canvas id="minimap" width="192" height="144" title="Bấm hoặc nhấn M để phóng to"></canvas><div class="mini-hint">[M] phóng to bản đồ</div></div>
   </aside>
+
+  <div id="bench-info" class="panel hidden"></div>
+
   <div id="chat" class="hidden">
     <div id="chatlog"></div>
     <input id="chat-in" maxlength="80" placeholder="Nhấn Enter để chat..." autocomplete="off">
   </div>
   <div id="prompt" class="hidden"></div>
   <div id="toast" class="hidden"></div>
-  <div id="help" class="hidden">WASD / mũi tên: đi · E: nói chuyện / thí nghiệm · C: đổi trang phục · Enter: chat</div>
+
+  <div id="dock" class="hidden">
+    <div id="emotes">
+      <button type="button" data-e="1" title="Vẫy tay (phím 1)">1 Vẫy</button>
+      <button type="button" data-e="2" title="Thả tim (phím 2)">2 Tim</button>
+      <button type="button" data-e="3" title="Dấu hỏi (phím 3)">3 Hỏi</button>
+      <button type="button" data-e="4" title="Ý tưởng (phím 4)">4 Ý tưởng</button>
+    </div>
+    <button id="snd" type="button" title="Bật/tắt âm thanh (phím N)">♪ BẬT</button>
+  </div>
+  <div id="help" class="hidden">WASD/mũi tên: đi · E: nói chuyện/thí nghiệm · 1-4: emote · M: bản đồ · C: trang phục · N: loa · Enter: chat</div>
 
   <!-- Hộp thoại NPC -->
   <div id="talk" class="hidden">
@@ -53,7 +69,7 @@
     </form>
   </div>
 
-  <!-- Tủ đồ: đổi trang phục khi đang chơi -->
+  <!-- Tủ đồ -->
   <div id="wardrobe" class="overlay hidden">
     <div class="window creator-window">
       <h2>Tủ đồ</h2>
@@ -67,22 +83,25 @@
 
   <!-- Bàn thí nghiệm Y-âng -->
   <div id="lab" class="overlay hidden">
-    <div class="window wide">
-      <h2>Thí nghiệm khe Y-âng</h2>
+    <div class="window labwin">
+      <div class="lab-head"><h2>Bàn thí nghiệm Y-âng</h2><span id="lab-viewers"></span></div>
       <div id="lab-target" class="target"></div>
-      <div class="grid">
-        <div>
-          <label>Bước sóng λ: <b id="v-lambda"></b></label>
-          <input id="s-lambda" type="range" min="380" max="760" step="10">
-          <label>Khoảng cách hai khe a: <b id="v-a"></b></label>
-          <input id="s-a" type="range" min="0.2" max="2" step="0.1">
-          <label>Khoảng cách tới màn D: <b id="v-D"></b></label>
-          <input id="s-D" type="range" min="0.5" max="3" step="0.1">
+      <ul id="lab-checks"></ul>
+      <div id="lab-bench" class="benchnote hidden"><span id="lab-bench-txt"></span> <button type="button" id="lab-bench-copy" class="btn small ghost">Dùng thông số này</button></div>
+      <div class="lab-main">
+        <div class="lab-ctl">
+          <div class="sl"><label for="s-lambda">Bước sóng λ <b id="v-lambda"></b></label><input id="s-lambda" class="spectrum" type="range" min="380" max="760" step="1"></div>
+          <div class="sl"><label for="s-a">Khoảng cách hai khe a <b id="v-a"></b></label><input id="s-a" type="range" min="0.2" max="2" step="0.05"></div>
+          <div class="sl"><label for="s-D">Khoảng cách tới màn D <b id="v-D"></b></label><input id="s-D" type="range" min="0.5" max="3" step="0.05"></div>
           <label class="check"><input id="s-white" type="checkbox"> Ánh sáng trắng (bỏ qua λ)</label>
+          <div id="lab-data"></div>
         </div>
-        <div id="lab-data"></div>
+        <div class="lab-vis">
+          <div class="vis-cap"><span>Màn quan sát</span><span>Đồ thị cường độ I(x)</span></div>
+          <div class="vis-row"><canvas id="lv-screen" width="90" height="280"></canvas><canvas id="lv-graph" width="280" height="280"></canvas></div>
+          <div class="vis-hint">Rê chuột lên màn hoặc đồ thị để đo I tại từng vị trí.</div>
+        </div>
       </div>
-      <canvas id="fringe" width="480" height="120"></canvas>
       <div class="row">
         <button id="lab-observe" class="btn">Ghi nhận kết quả</button>
         <button id="lab-close" class="btn ghost">Đóng</button>
@@ -90,7 +109,7 @@
     </div>
   </div>
 
-  <!-- Câu hỏi -->
+  <!-- Câu hỏi nhiệm vụ -->
   <div id="quiz" class="overlay hidden">
     <div class="window">
       <h2 id="quiz-title"></h2>
@@ -98,6 +117,28 @@
       <div id="quiz-opts"></div>
       <p id="quiz-msg"></p>
       <div class="row"><button id="quiz-next" class="btn hidden">Tiếp tục</button></div>
+    </div>
+  </div>
+
+  <!-- Đấu trí Giao thoa -->
+  <div id="duel" class="overlay hidden">
+    <div class="window">
+      <h2 id="duel-title">Đấu trí Giao thoa</h2>
+      <div class="timer"><div id="duel-bar"></div></div>
+      <div class="duel-meta"><span id="duel-n"></span><span id="duel-time"></span><span id="duel-pts"></span></div>
+      <p id="duel-q"></p>
+      <div id="duel-opts"></div>
+      <p id="duel-msg"></p>
+      <div class="row"><button id="duel-close" class="btn ghost">Bỏ cuộc</button></div>
+    </div>
+  </div>
+
+  <!-- Bản đồ lớn (phím M) -->
+  <div id="bigmap" class="overlay hidden">
+    <div class="window mapwin">
+      <h2>Bản đồ làng <small>nhấn M hoặc Esc để đóng</small></h2>
+      <canvas id="bigmap-cv" width="640" height="480"></canvas>
+      <div id="map-legend"><i style="background:#ffd84a"></i> Bạn <i style="background:#fff"></i> Người chơi <i style="background:#6fd8ff"></i> NPC <i style="background:#ff9ad0"></i> Bàn thí nghiệm <i style="background:#ff4040"></i> Mục tiêu</div>
     </div>
   </div>
 

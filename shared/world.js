@@ -31,6 +31,7 @@
   rect(45, 14, 60, 21, 'e'); rect(46, 15, 59, 20, 'P'); rect(51, 15, 52, 20, 'p');
   many('p', [[51, 14], [52, 14], [51, 21], [52, 21]]);
   rect(37, 15, 43, 19, 'W');
+  rect(41, 20, 42, 27, 'u'); rect(41, 26, 60, 27, 'u');   // suối nông: lội qua được, cắt đường chính
   rect(27, 21, 36, 25, 'c');         // quảng trường
   set(29, 24, 'O');                  // giếng làng
   many('H', [[20, 16], [21, 16], [20, 17]]);
@@ -157,7 +158,45 @@
   const LIMITS = { hair: 4, hairColor: 6, hat: 4, hatColor: 6, glass: 3, top: 3, topColor: 8, pants: 2, pantsColor: 6, shoes: 4, acc: 3, skin: 4 };
   const DEFAULT_LOOK = { hair: 0, hairColor: 0, hat: 1, hatColor: 0, glass: 1, top: 0, topColor: 0, print: '78', pants: 0, pantsColor: 0, shoes: 0, acc: 0, skin: 0 };
 
+  /* ---- Thử thách nâng cao: cấp 2 (màu sắc) và cấp 3 (chỉnh a, D) ---- */
+  const COLORS = { red: [620, 700, 'đỏ'], green: [495, 570, 'lục'], blue: [450, 495, 'lam'] };
+  const PUZZLES = [
+    { level: 2, title: 'Sắc đỏ', text: 'Chọn ánh sáng ĐỎ để khoảng vân đạt đúng 1,30 mm (a và D đã cố định).', color: 'red', i: { target: 1.3, tol: 0.01 }, a: { fixed: 1.0 }, D: { fixed: 2.0 } },
+    { level: 2, title: 'Sắc lục', text: 'Chọn ánh sáng LỤC để khoảng vân đạt đúng 1,00 mm (a và D đã cố định).', color: 'green', i: { target: 1.0, tol: 0.01 }, a: { fixed: 0.8 }, D: { fixed: 1.6 } },
+    { level: 2, title: 'Sắc lam', text: 'Chọn ánh sáng LAM để khoảng vân đạt đúng 0,94 mm (a và D đã cố định).', color: 'blue', i: { target: 0.94, tol: 0.01 }, a: { fixed: 0.5 }, D: { fixed: 1.0 } },
+    { level: 3, title: 'Co giãn khe', text: 'Giữ λ = 600 nm. Chỉnh a và D để i = 1,50 mm, với D không quá 2,0 m.', i: { target: 1.5, tol: 0.01 }, lambda: { fixed: 600 }, D: { max: 2.0 } },
+    { level: 3, title: 'Khe rộng', text: 'Giữ λ = 500 nm. Chỉnh a và D để i = 0,80 mm, với a không nhỏ hơn 0,5 mm.', i: { target: 0.8, tol: 0.01 }, lambda: { fixed: 500 }, a: { min: 0.5 } },
+    { level: 3, title: 'Tổng hợp', text: 'Dùng ánh sáng LAM, a từ 0,4 đến 0,8 mm, D từ 1,0 m trở lên, sao cho i = 0,90 mm.', color: 'blue', i: { target: 0.9, tol: 0.01 }, a: { min: 0.4, max: 0.8 }, D: { min: 1.0 } }
+  ];
+  const SYM = { lambda: 'λ', a: 'a', D: 'D' };
+  const UNIT = { lambda: ' nm', a: ' mm', D: ' m' };
+  /* Trả về {ok, checks:[{label, ok}], i} – dùng chung cho server (chấm) và client (hiển thị trực tiếp) */
+  function checkPuzzle(pz, e) {
+    const i = e.lambda * e.D / e.a / 1000, checks = [];
+    checks.push({ label: 'i = ' + pz.i.target.toFixed(2).replace('.', ',') + ' mm (hiện tại ' + i.toFixed(2).replace('.', ',') + ')', ok: Math.abs(i - pz.i.target) <= pz.i.tol + 1e-9 });
+    if (pz.color) { const c = COLORS[pz.color]; checks.push({ label: 'Ánh sáng ' + c[2] + ' (' + c[0] + '–' + c[1] + ' nm)', ok: e.lambda >= c[0] && e.lambda <= c[1] }); }
+    for (const k of ['lambda', 'a', 'D']) {
+      const r = pz[k]; if (!r) continue;
+      const f = v => String(v).replace('.', ',') + UNIT[k];
+      if (r.fixed !== undefined) checks.push({ label: SYM[k] + ' = ' + f(r.fixed), ok: Math.abs(e[k] - r.fixed) < 1e-6 });
+      if (r.min !== undefined) checks.push({ label: SYM[k] + ' ≥ ' + f(r.min), ok: e[k] >= r.min - 1e-9 });
+      if (r.max !== undefined) checks.push({ label: SYM[k] + ' ≤ ' + f(r.max), ok: e[k] <= r.max + 1e-9 });
+    }
+    return { ok: checks.every(c => c.ok), checks, i };
+  }
+  const BADGES = [
+    { id: 'rookie', name: 'Thực tập sinh', desc: 'Hoàn thành nhiệm vụ đầu tiên', color: '#72e892' },
+    { id: 'basic', name: 'Người làng thông thái', desc: 'Hoàn thành 5 nhiệm vụ cơ bản', color: '#6fd8ff' },
+    { id: 'colors', name: 'Bậc thầy sắc màu', desc: 'Xong thử thách cấp 2 (đỏ, lục, lam)', color: '#ff7a7a' },
+    { id: 'master', name: 'Bậc thầy khoảng vân', desc: 'Xong thử thách cấp 3', color: '#ffd84a' },
+    { id: 'duelist', name: 'Đấu sĩ', desc: 'Hoàn thành một ván Đấu trí', color: '#b9a0ff' },
+    { id: 'perfect', name: 'Tia chớp', desc: 'Đúng cả 5 câu trong một ván Đấu trí', color: '#ff9ad0' },
+    { id: 'sprint', name: 'Phản xạ nhanh', desc: 'Đúng ≥ 4 câu, trung bình dưới 5 giây/câu', color: '#ffb347' },
+    { id: 'veteran', name: 'Cựu chiến binh', desc: 'Hoàn thành 5 ván Đấu trí', color: '#c0c8ff' }
+  ];
+
   return {
+    PUZZLES, COLORS, checkPuzzle, BADGES,
     TILE, W, H, grid: g, tileAt, isSolid, blocked, STAGES, NPCS, npcById, PLACES, LIMITS, DEFAULT_LOOK,
     STATION: { x: px(34), y: px(8), r: 170 },
     SPAWN: { x: px(31) + 16, y: px(24) }
