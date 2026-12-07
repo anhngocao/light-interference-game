@@ -35,7 +35,7 @@ const DIGITS = { 0: '111101101101111', 1: '010110010010111', 2: '111001111100111
   5: '111100111001111', 6: '111100111101111', 7: '111001001001001', 8: '111101111101111', 9: '111101111001111' };
 
 /* ===================== NHÂN VẬT ===================== */
-function makeSprite(L, dir, frame) {
+function makeSprite(L, dir, frame, blink, arm) {   // blink: mắt nhắm · arm: 0 bình thường, 1/2 = giơ tay vẫy
   const cv = document.createElement('canvas'); cv.width = 16; cv.height = 24;
   const g = cv.getContext('2d');
   const R = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
@@ -91,6 +91,7 @@ function makeSprite(L, dir, frame) {
     if (!(L.acc === 2 && back)) {
       R(2, 10, 12, 9, OUT);
       for (const x of [3, 12]) {
+        if (arm && x === 12) continue;               // tay phải đang giơ lên vẫy
         if (coat) R(x, 12, 1, 5, '#f4f6fb');
         else if (tee) { R(x, 12, 1, 2, topC); R(x, 14, 1, 3, skin); }
         else { R(x, 12, 1, 4, topC); R(x, 16, 1, 1, topD); }
@@ -130,13 +131,20 @@ function makeSprite(L, dir, frame) {
       // mặt
       if (L.glass === 2) { R(4, 6, 3, 3, '#15121d'); R(9, 6, 3, 3, '#15121d'); R(7, 6, 2, 1, '#15121d'); R(4, 6, 1, 1, '#575c8f'); R(9, 6, 1, 1, '#575c8f'); }
       else {
-        R(5, 7, 1, 2, '#1d1630'); R(10, 7, 1, 2, '#1d1630');
+        if (blink) { R(5, 8, 1, 1, '#1d1630'); R(10, 8, 1, 1, '#1d1630'); }          // chớp mắt: chỉ còn một vạch
+        else { R(5, 7, 1, 2, '#1d1630'); R(10, 7, 1, 2, '#1d1630'); }
         if (L.glass === 1) { R(4, 6, 3, 1, FR); R(4, 9, 3, 1, FR); R(4, 7, 1, 2, FR); R(6, 7, 1, 2, FR); R(9, 6, 3, 1, FR); R(9, 9, 3, 1, FR); R(9, 7, 1, 2, FR); R(11, 7, 1, 2, FR); R(7, 7, 2, 1, FR); R(3, 7, 1, 1, FR); R(12, 7, 1, 1, FR); }
       }
       R(7, 10, 2, 1, '#b0525a');
       R(4, 9, 1, 1, 'rgba(240,120,120,.0)');
     }
     hatTop(false);
+    if (arm) {                                                        // cánh tay thực sự giơ lên và vẫy qua lại
+      const sl = coat ? '#f4f6fb' : topC, fa = tee ? skin : sl;
+      R(11, 11, 4, 2, sl);
+      if (arm === 1) { R(14, 7, 2, 5, fa); R(14, 4, 2, 3, skin); R(13, 5, 1, 2, skin); }
+      else { R(14, 8, 2, 4, fa); R(14, 5, 2, 3, skin); R(15, 3, 1, 3, skin); }
+    }
   }
   /* ===== NGHIÊNG (quay mặt sang trái; hướng phải = lật ngược) ===== */
   else {
@@ -170,7 +178,7 @@ function makeSprite(L, dir, frame) {
     if (L.hair === 2) { R(5, 0, 2, 2, hair); R(9, 0, 2, 2, hair); }
     if (L.glass === 2) { R(3, 6, 3, 3, '#15121d'); R(6, 7, 5, 1, '#15121d'); }
     else {
-      R(4, 7, 1, 2, '#1d1630');
+      if (blink) R(4, 8, 1, 1, '#1d1630'); else R(4, 7, 1, 2, '#1d1630');
       if (L.glass === 1) { R(3, 6, 3, 1, FR); R(3, 9, 3, 1, FR); R(3, 7, 1, 2, FR); R(5, 7, 1, 2, FR); R(6, 7, 5, 1, FR); }
     }
     R(3, 10, 2, 1, '#b0525a');
@@ -180,9 +188,10 @@ function makeSprite(L, dir, frame) {
   return cv;
 }
 const spriteCache = new Map();
-function getSprite(L, dir, frame) {
-  const k = [L.hair, L.hairColor, L.hat, L.hatColor, L.glass, L.top, L.topColor, L.print, L.pants, L.pantsColor, L.shoes, L.acc, L.skin, dir, frame].join('|');
-  let s = spriteCache.get(k); if (!s) { s = makeSprite(L, dir, frame); spriteCache.set(k, s); } return s;
+function getSprite(L, dir, frame, blink, arm) {
+  blink = blink ? 1 : 0; arm = arm || 0;
+  const k = [L.hair, L.hairColor, L.hat, L.hatColor, L.glass, L.top, L.topColor, L.print, L.pants, L.pantsColor, L.shoes, L.acc, L.skin, dir, frame, blink, arm].join('|');
+  let s = spriteCache.get(k); if (!s) { s = makeSprite(L, dir, frame, blink, arm); spriteCache.set(k, s); } return s;
 }
 
 /* ===================== TILE & CÂY ===================== */
@@ -232,7 +241,7 @@ function drawTile(c, ch, tx, ty) {
     case 'W': P(0, 0, 32, 32, '#2f6fb5'); for (let i = 0; i < 3; i++) P(R2(i, 12), R2(i + 4, 14), 8, 2, '#5a9ad8'); P(0, 0, 32, 2, '#2a64a6');
       { const near = n => 'W'.includes(World.tileAt(tx + n[0], ty + n[1]));
         if (!near([0, -1])) P(0, 0, 32, 3, '#9bd0ff'); if (!near([0, 1])) P(0, 29, 32, 3, '#1f4f8a'); if (!near([-1, 0])) P(0, 0, 3, 32, '#7fbaf0'); if (!near([1, 0])) P(29, 0, 3, 32, '#1f4f8a'); }
-      if (rnd(tx, ty, 8) > 0.82) { P(10, 10, 10, 8, '#2e8a45'); P(12, 8, 6, 2, '#3aa356'); P(18, 12, 2, 2, '#ff9ec0'); P(14, 11, 2, 2, '#ffd0e0'); } break;
+      break;
     case 'u': { // suối nông: nước trong, đáy sỏi, bờ cát (hiệu ứng dòng chảy vẽ động trong game.js)
       P(0, 0, 32, 32, '#6fb7e6'); P(0, 0, 32, 32, ((tx + ty) % 2) ? '#68b0e0' : '#76bde9');
       speck(5, ['#8fcff2', '#5ca3d4', '#c9b98a'], 3);
@@ -241,6 +250,16 @@ function drawTile(c, ch, tx, ty) {
       if (!isW([0, 1])) { P(0, 28, 32, 4, '#e2d3a0'); P(0, 26, 32, 2, '#a8d8f4'); }
       if (!isW([-1, 0])) { P(0, 0, 4, 32, '#e2d3a0'); P(4, 0, 2, 32, '#a8d8f4'); }
       if (!isW([1, 0])) { P(28, 0, 4, 32, '#e2d3a0'); P(26, 0, 2, 32, '#a8d8f4'); }
+      break; }
+    case 'N': {                                   // ghế băng gỗ: lưng ghế nằm phía sau người ngồi
+      grass();
+      const f = World.benchFacing(tx, ty), l = World.tileAt(tx - 1, ty) === 'N', r = World.tileAt(tx + 1, ty) === 'N';
+      const x0 = l ? 0 : 3, x1 = r ? 32 : 29, w = x1 - x0;
+      P(x0, 27, w, 3, 'rgba(0,0,0,.25)');
+      const backY = f === 'down' ? 3 : 21;
+      P(x0, backY, w, 8, '#5e3b1d'); P(x0, backY + 1, w, 2, '#9a6238'); P(x0, backY + 4, w, 2, '#9a6238');
+      P(x0, 12, w, 10, '#5e3b1d'); P(x0, 12, w, 3, '#c28d55'); P(x0, 15, w, 2, '#a56a38'); P(x0, 18, w, 2, '#a56a38'); P(x0, 20, w, 2, '#7a4f2a');
+      if (!l) P(x0, 22, 4, 6, '#4e2f17'); if (!r) P(x1 - 4, 22, 4, 6, '#4e2f17');
       break; }
     case 'a': P(0, 0, 32, 32, '#7a5233'); for (let i = 0; i < 4; i++) { P(0, i * 8 + 5, 32, 3, '#5e3d24'); P(0, i * 8, 32, 2, '#8d6140'); for (let k = 0; k < 4; k++) if (rnd(tx * 4 + k, ty * 4 + i, 5) > 0.2) { const a = k * 8 + 2; P(a, i * 8 - 1, 1, 3, '#58b04a'); P(a - 1, i * 8 - 2, 3, 1, '#78d062'); P(a + 2, i * 8, 2, 1, '#58b04a'); } } break;
     case 'A': P(0, 0, 32, 32, '#9a7a3e'); for (let i = 0; i < 4; i++) for (let k = 0; k < 6; k++) { const a = k * 5 + 1, b = i * 8 + 2; P(a, b + 2, 1, 6, '#b8923c'); P(a - 1, b, 3, 3, '#e6c050'); P(a, b - 1, 1, 1, '#f3d878'); } break;
@@ -292,10 +311,26 @@ function makeTree(v) {
 }
 const TREE_SPRITES = [0, 1, 2].map(makeTree);
 
+/* Đèn lồng ven đường 16x40: tắt (ban ngày) và sáng (ban đêm) */
+function makeLantern(on) {
+  const cv = document.createElement('canvas'); cv.width = 16; cv.height = 40;
+  const c = cv.getContext('2d'), R = (x, y, w, h, col) => { c.fillStyle = col; c.fillRect(x, y, w, h); };
+  R(4, 37, 8, 3, 'rgba(0,0,0,.25)');
+  R(7, 14, 2, 24, '#3a2414'); R(7, 14, 1, 24, '#5a3a22'); R(5, 35, 6, 3, '#4a2f1a');
+  R(5, 12, 6, 2, '#3a2414'); R(6, 2, 4, 2, '#3a2414');
+  R(3, 4, 10, 9, '#2a1a10');
+  R(4, 5, 8, 7, on ? '#ffd58a' : '#a8553a');
+  R(5, 6, 6, 5, on ? '#fff3c4' : '#c9694a');
+  R(7, 5, 2, 7, on ? '#e8a33a' : '#7a3a28');
+  R(3, 4, 10, 1, '#d9534f'); R(3, 12, 10, 1, '#d9534f');
+  return cv;
+}
+const LANTERN_OFF = makeLantern(false), LANTERN_ON = makeLantern(true);
+
 /* Bản đồ thu nhỏ: sz px / ô (3 cho minimap, 10 cho bản đồ lớn) */
 const MINI = { g: '#4c9a3e', t: '#2d6a2b', s: '#2f7a35', p: '#c9a96b', c: '#a9acb8', W: '#2f6fb5', o: '#b07a46', q: '#9a9fae', y: '#262a44', v: '#c24a52',
   h: '#7a4f2a', k: '#7a4f2a', r: '#a24a3a', w: '#5a4a6a', d: '#7a4a2a', a: '#7a5233', A: '#e6c050', P: '#5fa3b8', e: '#a0693a', H: '#e0b84e' };
-MINI.u = '#8fd0f5';
+MINI.u = '#8fd0f5'; MINI.N = '#c28d55';
 function buildMini(sz) {
   sz = sz || 3;
   const cv = document.createElement('canvas'); cv.width = W * sz; cv.height = H * sz;
@@ -304,5 +339,5 @@ function buildMini(sz) {
   return cv;
 }
 
-return { SKIN, HAIR, HATC, TOPC, PANTC, SHOEC, OPTS, getSprite, makeSprite, buildMap, buildMini, TREE_SPRITES, rnd, shade };
+return { SKIN, HAIR, HATC, TOPC, PANTC, SHOEC, OPTS, getSprite, makeSprite, buildMap, buildMini, TREE_SPRITES, LANTERN_OFF, LANTERN_ON, rnd, shade };
 })();

@@ -3,8 +3,10 @@
  * - Đồng bộ: vị trí, ngoại hình, chat, emote, bàn thí nghiệm dùng chung, bảng xếp hạng
  * - Server là "nguồn sự thật": đáp án, chấm thử thách, chấm giờ Đấu trí đều ở server
  */
+const fs = require('fs');
 const path = require('path');
 const http = require('http');
+const crypto = require('crypto');
 const express = require('express');
 const { Server } = require('socket.io');
 const World = require('./shared/world');
@@ -17,6 +19,47 @@ const io = new Server(server, { pingInterval: 10000, pingTimeout: 25000 });
 app.use('/shared', express.static(path.join(__dirname, 'shared')));
 app.use(express.static(path.join(__dirname, 'public')));
 app.get('/health', (req, res) => res.json({ ok: true, online: players.size }));
+
+/* ---------- Playlist nhạc độc quyền của chủ game: đặt file .mp3/.ogg/.wav vào public/music/ ---------- */
+const MUSIC_DIR = path.join(__dirname, 'public', 'music');
+const MUSIC_EXT = new Set(['.mp3', '.ogg', '.wav']);
+try { fs.mkdirSync(MUSIC_DIR, { recursive: true }); } catch (_) {}
+function listMusic() {
+  try {
+    return fs.readdirSync(MUSIC_DIR, { withFileTypes: true })
+      .filter(d => d.isFile() && !d.name.startsWith('.') && MUSIC_EXT.has(path.extname(d.name).toLowerCase()))
+      .map(d => d.name)
+      .sort((a, b) => a.localeCompare(b, 'vi', { numeric: true, sensitivity: 'base' }));
+  } catch (_) { return []; }              // thư mục chưa có / không đọc được -> client dùng nhạc Web Audio mặc định
+}
+app.get('/api/playlist', (req, res) => {
+  const tracks = listMusic().map(f => ({ file: f, title: path.basename(f, path.extname(f)), url: '/music/' + encodeURIComponent(f) }));
+  res.set('Cache-Control', 'no-store');
+  res.json({ tracks });
+});
+
+/* ---------- Lưu tiến độ trên trình duyệt: token có chữ ký HMAC nên không thể sửa điểm bằng tay ---------- */
+function loadSecret() {
+  if (process.env.SAVE_SECRET) return process.env.SAVE_SECRET;
+  const file = path.join(__dirname, '.save-secret');
+  try { const v = fs.readFileSync(file, 'utf8').trim(); if (v) return v; } catch (_) {}
+  const sec = crypto.randomBytes(32).toString('hex');
+  try { fs.writeFileSync(file, sec, { mode: 0o600 }); }
+  catch (_) { console.warn('[cảnh báo] Không ghi được .save-secret: thành tích lưu trên trình duyệt sẽ mất khi server khởi động lại. Hãy đặt biến môi trường SAVE_SECRET.'); }
+  return sec;
+}
+const SECRET = loadSecret();
+const hmac = body => crypto.createHmac('sha256', SECRET).update(body).digest('base64url');
+const sign = payload => { const body = Buffer.from(JSON.stringify(payload)).toString('base64url'); return body + '.' + hmac(body); };
+function verify(token) {
+  try {
+    const [body, sig] = String(token).split('.');
+    if (!body || !sig) return null;
+    const a = Buffer.from(sig), b = Buffer.from(hmac(body));
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+    return JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
+  } catch (_) { return null; }
+}
 
 /* ---------- Câu hỏi nhiệm vụ cơ bản (phần tử n ứng với chặng n) ---------- */
 const QUESTIONS = [
@@ -77,9 +120,12 @@ const players = new Map();             // socket.id -> người chơi đang onli
 const saved = new Map();               // tên(lowercase) -> tiến độ & điểm (giữ khi thoát/vào lại, mất khi tắt server)
 const TOTAL = World.STAGES.length, PUZ = World.PUZZLES;
 let bench = null;                      // bàn thí nghiệm dùng chung: {id,name,lambda,a,D,white,t}
+const seatOwner = new Map();           // id chỗ ngồi -> id người chơi
+const EPOCH = Date.now(), DAY_MS = Math.max(0.5, Number(process.env.DAY_MINUTES) || World.CLOCK.DAY_MINUTES) * 60000;   // đồng hồ ngày-đêm chung
+const HOLD_MS = 12000, HOLD_RANGE = 170, HUG_MS = 3200, HUG_ASK_MS = 10000;
 
 const dist = (p, o) => Math.hypot(p.x - o.x, p.y - o.y);
-const publicPlayer = p => ({ id: p.id, name: p.name, look: p.look, x: p.x, y: p.y, dir: p.dir, score: p.score, stage: p.stage, badges: p.badges.size });
+const publicPlayer = p => ({ id: p.id, name: p.name, look: p.look, x: p.x, y: p.y, dir: p.dir, score: p.score, stage: p.stage, badges: p.badges.size, sit: p.sit ? 1 : 0 });
 const questState = p => ({ stage: p.stage, accepted: p.accepted, observed: p.observed, finished: p.stage >= TOTAL,
   score: p.score, adv: p.adv, advTotal: PUZ.length, badges: [...p.badges] });
 const benchPublic = () => bench ? { id: bench.id, name: bench.name, lambda: bench.lambda, a: bench.a, D: bench.D, white: bench.white } : null;
@@ -87,7 +133,17 @@ const stageNpc = p => World.npcById(World.STAGES[p.stage].npc);
 const shuffle = arr => { for (let i = arr.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; } return arr; };
 
 function persist(p) {
-  saved.set(p.name.toLowerCase(), { name: p.name, score: p.score, stage: p.stage, accepted: p.accepted, adv: p.adv, badges: [...p.badges], duels: p.duels });
+  const rec = { name: p.name, score: p.score, stage: p.stage, accepted: p.accepted, adv: p.adv, badges: [...p.badges], duels: p.duels };
+  saved.set(p.name.toLowerCase(), rec);
+  if (p.sock) p.sock.emit('save', { token: sign({ v: 1, n: p.name.toLowerCase(), score: rec.score, stage: rec.stage, accepted: rec.accepted, adv: rec.adv, badges: rec.badges, duels: rec.duels }) });
+}
+/* Kiểm tra dữ liệu trong token: chỉ nhận giá trị hợp lệ */
+function cleanSaved(t) {
+  const known = new Set(World.BADGES.map(b => b.id));
+  const int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
+  if (!t || t.v !== 1 || !int(t.score, 0, 1000000) || !int(t.stage, 0, World.STAGES.length) || !int(t.adv, 0, World.PUZZLES.length)) return null;
+  return { score: t.score, stage: t.stage, accepted: !!t.accepted && t.stage < World.STAGES.length, adv: t.adv,
+    badges: (Array.isArray(t.badges) ? t.badges : []).filter(b => known.has(b)), duels: int(t.duels, 0, 100000) ? t.duels : 0 };
 }
 /* Bảng xếp hạng tính trên mọi người từng chơi (cả người đã thoát) */
 function leaderboard() {
@@ -116,6 +172,46 @@ function cleanLook(raw) {
 }
 const numIn = (v, lo, hi) => Number.isFinite(+v) && +v >= lo && +v <= hi;
 
+/* Đứng dậy: đặt người chơi ra phía trước ghế (nếu bị chặn thì thử các ô lân cận) */
+function standUp(p) {
+  if (!p.sit) return;
+  const seat = World.SEATS.find(s => s.id === p.sit);
+  seatOwner.delete(p.sit); p.sit = null;
+  let ex = p.x, ey = p.y;
+  if (seat) {
+    const tries = [[seat.exitX, seat.exitY], [seat.x, seat.y + 32], [seat.x, seat.y - 32], [seat.x + 32, seat.y], [seat.x - 32, seat.y]];
+    for (const [tx, ty] of tries) if (!World.blocked(tx, ty)) { ex = tx; ey = ty; break; }
+  }
+  p.x = ex; p.y = ey; p.lastMove = Date.now();
+  if (p.sock) { p.sock.emit('snap', { x: ex, y: ey }); p.sock.emit('sit:off', {}); }
+}
+function endHold(leaderId, reason) {
+  const L = players.get(leaderId); if (!L || !L.hold) return;
+  const fid = L.hold, F = players.get(fid);
+  L.hold = null; if (F) F.heldBy = null;
+  io.emit('hold', { a: leaderId, b: fid, on: false, reason });
+}
+/* Hai người quay mặt vào nhau, kéo sát lại, đứng yên ~3 giây; server giữ toạ độ để mọi máy thấy giống nhau */
+function startHug(a, b) {
+  const now = Date.now();
+  if (a.hold) endHold(a.id, 'hug'); if (a.heldBy) endHold(a.heldBy, 'hug');
+  if (b.hold) endHold(b.id, 'hug'); if (b.heldBy) endHold(b.heldBy, 'hug');
+  let dx = b.x - a.x, dy = b.y - a.y; const L = Math.hypot(dx, dy);
+  if (L < 1) { dx = 1; dy = 0; }
+  const horiz = Math.abs(dx) >= Math.abs(dy);
+  a.dir = horiz ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up');
+  b.dir = horiz ? (dx > 0 ? 'left' : 'right') : (dy > 0 ? 'up' : 'down');
+  if (!a.sit && !b.sit && L > 1) {
+    const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2, ux = dx / L, uy = dy / L;
+    const ax = mx - ux * 15, ay = my - uy * 15, bx = mx + ux * 15, by = my + uy * 15;
+    if (!World.blocked(ax, ay) && !World.blocked(bx, by)) { a.x = ax; a.y = ay; b.x = bx; b.y = by; }
+  }
+  a.moving = b.moving = false; a.lastMove = b.lastMove = now;
+  a.frozenUntil = b.frozenUntil = now + HUG_MS; a.hugCd = b.hugCd = now + HUG_MS + 1000;
+  io.emit('hug:go', { a: a.id, b: b.id, ms: HUG_MS, ax: a.x, ay: a.y, bx: b.x, by: b.y, ad: a.dir, bd: b.dir });
+  a.sock.emit('snap', { x: a.x, y: a.y }); b.sock.emit('snap', { x: b.x, y: b.y });
+}
+
 io.on('connection', socket => {
   let p = null;
   /* Mọi handler bọc try/catch để một gói tin lỗi không làm sập server */
@@ -134,19 +230,28 @@ io.on('connection', socket => {
       socket.emit('join:error', 'Tên "' + name + '" đang có người dùng. Hãy chọn tên khác.');
       return;
     }
-    const prev = saved.get(name.toLowerCase()) || { score: 0, stage: 0, accepted: false, adv: 0, badges: [], duels: 0 };
+    const key = name.toLowerCase();
+    let prev = saved.get(key) || null, restored = false;
+    const tk = data && data.save ? verify(data.save) : null;                 // thành tích lưu trong trình duyệt (còn nguyên cả khi server khởi động lại)
+    if (tk && tk.n === key) {
+      const c = cleanSaved(tk);
+      if (c && (!prev || c.score > prev.score || (c.score === prev.score && c.stage + c.adv > prev.stage + (prev.adv || 0)))) { prev = c; restored = true; }
+    }
+    prev = prev || { score: 0, stage: 0, accepted: false, adv: 0, badges: [], duels: 0 };
     p = {
       id: socket.id, name, look: cleanLook(data && data.look),
       x: World.SPAWN.x + (Math.random() - 0.5) * 60, y: World.SPAWN.y + (Math.random() - 0.5) * 30,
       dir: 'down', moving: false, lastMove: Date.now(), lastChat: 0, lastEmote: 0,
       score: prev.score, stage: prev.stage, accepted: prev.accepted, adv: prev.adv || 0,
       badges: new Set(prev.badges || []), duels: prev.duels || 0,
-      observed: false, asking: false, wrong: 0, duel: null, duelCd: 0
+      observed: false, asking: false, wrong: 0, duel: null, duelCd: 0,
+      sock: socket, sit: null, hold: null, heldBy: null, holdUntil: 0, frozenUntil: 0, hugFrom: null, hugFromUntil: 0, hugCd: 0, holdCd: 0
     };
     if (World.blocked(p.x, p.y)) { p.x = World.SPAWN.x; p.y = World.SPAWN.y; }
     players.set(socket.id, p);
     persist(p);
-    socket.emit('joined', { me: publicPlayer(p), quest: questState(p), roster: roster(), bench: benchPublic() });
+    socket.emit('joined', { me: publicPlayer(p), quest: questState(p), roster: roster(), bench: benchPublic(), restored,
+      clock: { now: Date.now(), epoch: EPOCH, day: DAY_MS, start: World.CLOCK.START_HOUR } });
     broadcastRoster();
     console.log(`[+] ${name} vào làng (${players.size} online)`);
   });
@@ -156,6 +261,7 @@ io.on('connection', socket => {
     const x = +m.x, y = +m.y;
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
     const now = Date.now();
+    if (p.sit || now < p.frozenUntil) return;      // đang ngồi hoặc đang ôm: vị trí do server giữ
     const dt = Math.min(1, (now - p.lastMove) / 1000);
     p.lastMove = now;
     if (Math.hypot(x - p.x, y - p.y) > MAX_SPEED * dt + 16 || World.blocked(x, y)) {
@@ -281,6 +387,60 @@ io.on('connection', socket => {
     io.emit('bench', benchPublic());
   });
 
+  /* ----- Ngồi ghế băng (phím E) ----- */
+  on('sit', seatId => {
+    if (!p || p.sit || p.hold || p.heldBy || Date.now() < p.frozenUntil) return;
+    const seat = World.SEATS.find(s => s.id === String(seatId));
+    if (!seat || dist(p, seat) > 72) return socket.emit('toast', { type: 'err', text: 'Hãy lại gần ghế hơn.' });
+    if (seatOwner.has(seat.id)) return socket.emit('toast', { type: 'err', text: 'Chỗ này có người ngồi rồi.' });
+    seatOwner.set(seat.id, p.id); p.sit = seat.id;
+    p.x = seat.x; p.y = seat.y; p.dir = seat.dir; p.moving = false;
+    socket.emit('snap', { x: p.x, y: p.y });
+    socket.emit('sit:ok', { seat: seat.id, dir: seat.dir });
+  });
+  on('stand', () => { if (p) standUp(p); });
+
+  /* ----- Dắt tay (phím F): kéo bạn đi theo một đoạn ngắn, người bị kéo có thể buông (phím X) ----- */
+  on('hold:start', to => {
+    if (!p) return;
+    const t = players.get(String(to)), now = Date.now();
+    if (!t || t === p) return;
+    if (now < p.holdCd) return;
+    if (p.sit || t.sit || p.hold || p.heldBy || t.hold || t.heldBy || now < p.frozenUntil || now < t.frozenUntil)
+      return socket.emit('toast', { type: 'err', text: 'Hiện chưa thể dắt tay bạn ấy.' });
+    if (dist(p, t) > 80) return socket.emit('toast', { type: 'err', text: 'Hãy lại gần hơn để dắt tay.' });
+    p.hold = t.id; t.heldBy = p.id; p.holdUntil = now + HOLD_MS; p.holdCd = now + 1500;
+    io.emit('hold', { a: p.id, b: t.id, on: true, until: HOLD_MS, an: p.name, bn: t.name });
+  });
+  on('hold:stop', () => { if (!p) return; if (p.hold) endHold(p.id, 'leader'); else if (p.heldBy) endHold(p.heldBy, 'follower'); });
+
+  /* ----- Ôm / hôn (phím H): cần người kia đồng ý ----- */
+  on('hug:req', to => {
+    if (!p) return;
+    const t = players.get(String(to)), now = Date.now();
+    if (!t || t === p || now < p.hugCd) return;
+    if (dist(p, t) > 80) return socket.emit('toast', { type: 'err', text: 'Hãy lại gần hơn để ôm.' });
+    if (now < t.frozenUntil || now < p.frozenUntil) return;
+    t.hugFrom = p.id; t.hugFromUntil = now + HUG_ASK_MS; p.hugCd = now + 1500;
+    t.sock.emit('hug:ask', { from: p.id, name: p.name, ms: HUG_ASK_MS });
+    socket.emit('toast', { type: 'ok', text: 'Đã gửi lời mời ôm cho ' + t.name + '.' });
+  });
+  on('hug:accept', from => {
+    if (!p) return;
+    const a = players.get(String(from)), now = Date.now();
+    if (!a || p.hugFrom !== a.id || now > p.hugFromUntil) return socket.emit('toast', { type: 'err', text: 'Lời mời đã hết hạn.' });
+    p.hugFrom = null;
+    if (dist(a, p) > 100) return socket.emit('toast', { type: 'err', text: 'Hai bạn đang đứng quá xa nhau.' });
+    startHug(a, p);
+  });
+  on('hug:decline', from => {
+    if (!p) return;
+    const a = players.get(String(from));
+    if (!a || p.hugFrom !== a.id) return;
+    p.hugFrom = null;
+    a.sock.emit('toast', { type: 'err', text: p.name + ' chưa muốn ôm lúc này.' });
+  });
+
   /* ----- Emote (phím 1-4) và chat ----- */
   on('emote', n => {
     if (!p) return;
@@ -302,6 +462,8 @@ io.on('connection', socket => {
   socket.on('disconnect', () => {
     if (!p) return;
     persist(p);
+    if (p.hold) endHold(p.id, 'left'); if (p.heldBy) endHold(p.heldBy, 'left');
+    if (p.sit) { seatOwner.delete(p.sit); p.sit = null; }
     players.delete(socket.id);
     if (bench && bench.id === socket.id) { bench = null; io.emit('bench', null); }
     broadcastRoster();
@@ -314,8 +476,16 @@ io.on('connection', socket => {
 setInterval(() => {
   if (!players.size) return;
   io.volatile.emit('state', [...players.values()].map(q =>
-    [q.id, Math.round(q.x * 10) / 10, Math.round(q.y * 10) / 10, q.dir, q.moving ? 1 : 0]));
+    [q.id, Math.round(q.x * 10) / 10, Math.round(q.y * 10) / 10, q.dir, q.moving ? 1 : 0, q.sit ? 1 : 0]));
 }, 66);
+/* Dắt tay tự kết thúc sau 12 giây hoặc khi hai người cách nhau quá xa; lời mời ôm quá hạn thì xoá */
+setInterval(() => {
+  const now = Date.now();
+  for (const q of players.values()) {
+    if (q.hold) { const f = players.get(q.hold); if (!f || now > q.holdUntil || dist(q, f) > HOLD_RANGE) endHold(q.id, !f ? 'left' : now > q.holdUntil ? 'timeout' : 'range'); }
+    if (q.hugFrom && now > q.hugFromUntil) q.hugFrom = null;
+  }
+}, 400);
 /* Bàn thí nghiệm bỏ trống 25 giây thì trả về trạng thái nghỉ */
 setInterval(() => { if (bench && Date.now() - bench.t > 25000) { bench = null; io.emit('bench', null); } }, 1000);
 

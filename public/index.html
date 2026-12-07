@@ -22,7 +22,7 @@
   <!-- HUD phải: bảng xếp hạng + minimap -->
   <aside id="hud-right" class="hidden">
     <div class="panel"><h2>Xếp hạng · online <span id="online">0</span></h2><ol id="board"></ol><div id="myrank"></div></div>
-    <div class="panel mini"><canvas id="minimap" width="192" height="144" title="Bấm hoặc nhấn M để phóng to"></canvas><div class="mini-hint">[M] phóng to bản đồ</div></div>
+    <div class="panel mini"><canvas id="minimap" width="192" height="144" title="Bấm hoặc nhấn M để phóng to"></canvas><div class="mini-hint">[M] phóng to bản đồ</div><div id="clock"></div></div>
   </aside>
 
   <div id="bench-info" class="panel hidden"></div>
@@ -31,8 +31,20 @@
     <div id="chatlog"></div>
     <input id="chat-in" maxlength="80" placeholder="Nhấn Enter để chat..." autocomplete="off">
   </div>
+  <div id="prompt-pl" class="hidden"></div>
   <div id="prompt" class="hidden"></div>
+  <div id="holdbar" class="panel hidden"><span id="holdbar-txt"></span> <button type="button" id="holdbar-btn" class="btn small ghost"></button></div>
+  <div id="ask" class="panel hidden"><span id="ask-txt"></span> <button type="button" id="ask-yes" class="btn small">Đồng ý (H)</button> <button type="button" id="ask-no" class="btn small ghost">Từ chối (X)</button></div>
+  <div id="pmenu" class="panel hidden"></div>
   <div id="toast" class="hidden"></div>
+
+  <!-- Trình phát nhạc mini: playlist độc quyền của chủ game (public/music/) -->
+  <div id="player" class="hidden" aria-label="Trình phát nhạc">
+    <button id="pl-play" type="button" title="Phát / Tạm dừng">||</button>
+    <div id="pl-info"><span class="pl-note">♪</span><div id="pl-title"><span id="pl-title-in">Đang tải nhạc...</span></div></div>
+    <button id="pl-next" type="button" title="Bài tiếp theo">▶▶</button>
+    <input id="pl-vol" type="range" min="0" max="100" step="1" title="Âm lượng nhạc" aria-label="Âm lượng nhạc">
+  </div>
 
   <div id="dock" class="hidden">
     <div id="emotes">
@@ -43,7 +55,7 @@
     </div>
     <button id="snd" type="button" title="Bật/tắt âm thanh (phím N)">♪ BẬT</button>
   </div>
-  <div id="help" class="hidden">WASD/mũi tên: đi · E: nói chuyện/thí nghiệm · 1-4: emote · M: bản đồ · C: trang phục · N: loa · Enter: chat</div>
+  <div id="help" class="hidden">WASD đi · E tương tác/ngồi · 1-4 emote · F dắt tay · H ôm · X buông · M bản đồ · C trang phục · N loa · Enter chat</div>
 
   <!-- Hộp thoại NPC -->
   <div id="talk" class="hidden">

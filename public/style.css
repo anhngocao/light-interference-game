@@ -35,17 +35,25 @@ canvas { image-rendering: pixelated; }
 #minimap { width: 100%; height: auto; display: block; border: 2px solid #0b0d1f; }
 
 #chat { position: fixed; left: 10px; bottom: 34px; width: min(380px, 70vw); }
-#chatlog { font-size: 17px; line-height: 1.2; text-shadow: 1px 1px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000; margin-bottom: 4px; }
-#chatlog div { animation: fade 9s forwards; }
+#chatlog { display: flex; flex-direction: column; height: 130px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; padding: 4px 8px; margin-bottom: 4px;
+  font-size: 17px; line-height: 1.2; background: rgba(0, 0, 0, .28); border: 3px solid transparent; color: rgba(242, 243, 255, .88); text-shadow: 1px 1px 0 #000; pointer-events: none; transition: background .15s; }
+#chatlog::-webkit-scrollbar { display: none; }
+#chatlog > div:first-child { margin-top: auto; }
+#chatlog > div { overflow-wrap: anywhere; padding: 1px 0; }
 #chatlog b { color: var(--cyan); font-weight: normal; }
-@keyframes fade { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
+#chatlog .mine b { color: var(--beam); }
+#chatlog .sys { color: #b8bff0; font-style: italic; }
+#chat.active #chatlog { height: 210px; background: rgba(8, 10, 28, .86); border-color: var(--edge); color: var(--paper); pointer-events: auto; scrollbar-width: thin; scrollbar-color: var(--edge) transparent; }
+#chat.active #chatlog::-webkit-scrollbar { display: block; width: 8px; }
+#chat.active #chatlog::-webkit-scrollbar-thumb { background: var(--edge); }
 #chat-in { width: 100%; padding: 6px 8px; background: rgba(10,12,30,.85); color: var(--paper); border: 3px solid var(--edge); font: inherit; }
 
 #prompt { position: fixed; left: 50%; bottom: 120px; transform: translateX(-50%); background: var(--beam); color: #1a1500; padding: 6px 16px; border: 3px solid #000; box-shadow: 3px 3px 0 #000; font-size: 20px; white-space: nowrap; }
 #toast { position: fixed; left: 50%; top: 64px; transform: translateX(-50%); padding: 7px 16px; border: 3px solid #000; box-shadow: 3px 3px 0 #000; font-size: 20px; max-width: 90vw; text-align: center; }
 #toast.ok { background: var(--good); color: #052b10; }
 #toast.err { background: var(--bad); color: #3a0505; }
-#help { position: fixed; left: 50%; bottom: 8px; transform: translateX(-50%); font-size: 16px; color: #dfe3ff; text-shadow: 1px 1px 0 #000; white-space: nowrap; }
+#help { position: fixed; left: 10px; bottom: 8px; max-width: calc(100vw - 470px); font-size: 16px; color: #dfe3ff; text-shadow: 1px 1px 0 #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: opacity 1.2s; }
+#help.faded { opacity: 0; pointer-events: none; }
 @media (max-width: 700px) { #help { display: none; } }
 
 /* Hộp thoại NPC */
@@ -106,7 +114,7 @@ input:focus-visible, button:focus-visible { outline: 3px solid var(--cyan); outl
 #quiz-msg { margin-top: 12px; min-height: 1.4em; }
 #quiz-msg.ok { color: var(--good); }
 #quiz-msg.err { color: var(--bad); }
-@media (prefers-reduced-motion: reduce) { .btn:active { transform: none; } #chatlog div { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .btn:active { transform: none; } }
 
 /* ---------- Bảng xếp hạng ---------- */
 #hud-right { position: fixed; top: 10px; right: 10px; width: min(230px, 42vw); display: grid; gap: 10px; }
@@ -196,3 +204,38 @@ input[type=range]:disabled::-webkit-slider-thumb { background: #8b90b8; }
 #map-legend i { display: inline-block; width: 12px; height: 12px; border: 2px solid #000; margin: 0 4px 0 12px; vertical-align: -1px; }
 #map-legend i:first-child { margin-left: 0; }
 @media (prefers-reduced-motion: reduce) { input[type=range]::-webkit-slider-thumb { transition: none; } }
+
+/* ---------- Trình phát nhạc mini ---------- */
+#player { position: fixed; left: 50%; bottom: 34px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; width: min(380px, 40vw); min-width: 300px;
+  padding: 6px 10px; background: linear-gradient(180deg, #2a2f63, #1b1f3d); border: 3px solid #0b0d1f; box-shadow: inset 2px 2px 0 var(--hi), inset -2px -2px 0 #11142c, 4px 4px 0 rgba(0,0,0,.55); }
+#player button { font: inherit; font-size: 16px; line-height: 1; min-width: 34px; height: 28px; padding: 0 8px; background: var(--beam); color: #1a1500; border: 3px solid #000; box-shadow: 2px 2px 0 #000; cursor: pointer; }
+#player button:active { transform: translate(1px, 1px); box-shadow: 1px 1px 0 #000; }
+#pl-play[data-state="paused"] { background: #8f95c8; }
+#pl-info { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; background: var(--night); border: 2px solid var(--edge); padding: 2px 6px; height: 28px; }
+.pl-note { color: var(--beam); animation: bob 1.2s steps(2) infinite; }
+body.paused .pl-note { animation: none; color: var(--muted); }
+@keyframes bob { 50% { transform: translateY(-2px); } }
+#pl-title { flex: 1; overflow: hidden; white-space: nowrap; font-size: 18px; color: var(--paper); }
+#pl-title-in { display: inline-block; will-change: transform; }
+#pl-title-in.run { animation: marq var(--dur, 10s) linear infinite alternate; }
+@keyframes marq { 0%, 14% { transform: translateX(0); } 86%, 100% { transform: translateX(var(--shift, 0px)); } }
+#pl-vol { width: 74px; flex: none; height: 22px; }
+@media (max-width: 1100px) { #player { bottom: 78px; } }
+@media (max-width: 700px) { #player { min-width: 0; width: 92vw; } #pl-vol { width: 56px; } }
+@media (prefers-reduced-motion: reduce) { .pl-note { animation: none; } #pl-title-in.run { animation: none; } }
+
+/* ---------- Đồng hồ làng, gợi ý tương tác giữa người chơi, dắt tay, mời ôm, menu ---------- */
+#clock { text-align: center; color: var(--beam); font-size: 16px; margin-top: 2px; white-space: nowrap; }
+#prompt-pl { position: fixed; left: 50%; bottom: 164px; transform: translateX(-50%); background: #ffb3c6; color: #3a0a18; padding: 4px 14px; border: 3px solid #000; box-shadow: 3px 3px 0 #000; font-size: 19px; white-space: nowrap; max-width: 46vw; overflow: hidden; text-overflow: ellipsis; }
+#holdbar { position: fixed; top: 54px; left: 50%; transform: translateX(-50%); font-size: 19px; text-align: center; border-color: #ff9ad0; max-width: 92vw; }
+#ask { position: fixed; left: 50%; bottom: 210px; transform: translateX(-50%); font-size: 19px; text-align: center; border-color: #ffb3c6; max-width: 94vw; }
+#ask .btn, #holdbar .btn { margin-left: 4px; }
+#pmenu { position: fixed; z-index: 30; min-width: 190px; padding: 8px; display: grid; gap: 6px; }
+#pmenu h3 { margin: 0 0 2px; font-size: 20px; color: var(--beam); font-weight: normal; }
+#pmenu button { text-align: left; }
+#pmenu button:disabled { opacity: .5; cursor: not-allowed; }
+#pmenu small { color: var(--muted); font-size: 16px; }
+
+#hud-right > .panel { min-width: 0; overflow: hidden; }
+#hud-right h2 { font-size: 19px; }
+#clock { overflow: hidden; text-overflow: ellipsis; }

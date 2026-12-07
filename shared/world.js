@@ -30,8 +30,9 @@
   many('p', [[9, 14], [10, 14], [9, 21], [10, 21]]);
   rect(45, 14, 60, 21, 'e'); rect(46, 15, 59, 20, 'P'); rect(51, 15, 52, 20, 'p');
   many('p', [[51, 14], [52, 14], [51, 21], [52, 21]]);
-  rect(37, 15, 43, 19, 'W');
-  rect(41, 20, 42, 27, 'u'); rect(41, 26, 60, 27, 'u');   // suối nông: lội qua được, cắt đường chính
+  rect(38, 16, 41, 18, 'W');                                // Ao Làng thu nhỏ (4x3 ô), lội qua được
+  many('N', [[38, 15], [39, 15], [38, 19], [39, 19], [43, 16], [44, 16]]);   // ghế băng gỗ ven hồ
+  rect(41, 19, 42, 27, 'u'); rect(41, 26, 60, 27, 'u');   // suối nông: lội qua được, cắt đường chính
   rect(27, 21, 36, 25, 'c');         // quảng trường
   set(29, 24, 'O');                  // giếng làng
   many('H', [[20, 16], [21, 16], [20, 17]]);
@@ -79,7 +80,7 @@
   }
 
   /* ---- Va chạm ---- */
-  const SOLID = new Set(['w', 'h', 'k', 'r', 'W', 't', 's', 'b', 'B', 'T', 'X', 'Z', 'V', 'U', 'H', 'O', 'e', 'L', 'S', 'M']);
+  const SOLID = new Set(['w', 'h', 'k', 'r', 't', 's', 'b', 'B', 'T', 'X', 'Z', 'V', 'U', 'H', 'O', 'e', 'L', 'S', 'M', 'N']);
   const px = t => (t + 0.5) * TILE;
 
   /* ---- NPC cố định ---- */
@@ -158,6 +159,36 @@
   const LIMITS = { hair: 4, hairColor: 6, hat: 4, hatColor: 6, glass: 3, top: 3, topColor: 8, pants: 2, pantsColor: 6, shoes: 4, acc: 3, skin: 4 };
   const DEFAULT_LOOK = { hair: 0, hairColor: 0, hat: 1, hatColor: 0, glass: 1, top: 0, topColor: 0, print: '78', pants: 0, pantsColor: 0, shoes: 0, acc: 0, skin: 0 };
 
+  /* ---- Ghế băng: mỗi ghế 2 chỗ ngồi. dir = hướng nhìn của người ngồi (ra phía ao) ---- */
+  const BENCHES = [
+    { id: 0, tiles: [[38, 15], [39, 15]], dir: 'down' },   // phía bắc ao, nhìn xuống ao
+    { id: 1, tiles: [[38, 19], [39, 19]], dir: 'up' },     // phía nam ao, nhìn lên ao
+    { id: 2, tiles: [[43, 16], [44, 16]], dir: 'down' }    // phía đông ao
+  ];
+  const SEATS = [];
+  BENCHES.forEach(b => b.tiles.forEach((t, i) => {
+    const x = (t[0] + 0.5) * TILE, y = (t[1] + 0.5) * TILE, dy = b.dir === 'down' ? 1 : b.dir === 'up' ? -1 : 0;
+    SEATS.push({ id: 'b' + b.id + 's' + i, bench: b.id, x, y, dir: b.dir, exitX: x, exitY: y + dy * TILE });
+  }));
+  const benchFacing = (tx, ty) => { const b = BENCHES.find(q => q.tiles.some(t => t[0] === tx && t[1] === ty)); return b ? b.dir : 'down'; };
+
+  /* ---- Đèn lồng ven đường (không chặn đường đi) ---- */
+  const LANTERNS = [[8, 12], [11, 12], [30, 15], [33, 15], [50, 13], [53, 13], [4, 24], [14, 24], [19, 24], [25, 24], [37, 24], [44, 24],
+    [55, 24], [59, 24], [21, 21], [25, 21], [40, 21], [44, 21], [30, 30], [33, 30], [30, 34], [33, 34], [9, 27], [12, 27], [47, 25],
+    [52, 25], [21, 27], [24, 27], [37, 27], [40, 27], [37, 17], [43, 19]].map(([tx, ty]) => ({ tx, ty, x: (tx + 0.5) * TILE, y: (ty + 1) * TILE - 2 }));
+
+  /* ---- Thú vật quanh làng (client mô phỏng, chỉ để trang trí) ---- */
+  const FAUNA = {
+    pond: { x0: 38 * TILE + 12, y0: 16 * TILE + 12, x1: 42 * TILE - 12, y1: 19 * TILE - 12 },
+    lilies: [[1240, 540], [1298, 574], [1322, 534]],
+    ducks: [{ body: '#ffffff', shade: '#d6deec', s: 1 }, { body: '#ffffff', shade: '#d6deec', s: 1 }, { body: '#ffd84a', shade: '#e0a82e', s: 0.8 }],
+    rabbits: [{ x0: 17, y0: 35, x1: 22, y1: 43, n: 2 }, { x0: 46, y0: 40, x1: 60, y1: 45, n: 2 }],
+    chicks: [{ x0: 24, y0: 26, x1: 30, y1: 27, n: 2 }, { x0: 33, y0: 26, x1: 37, y1: 27, n: 2 }],
+    frogs: [{ x0: 43, y0: 20, x1: 44, y1: 25, n: 1 }, { x0: 39, y0: 20, x1: 40, y1: 24, n: 1 }]
+  };
+  /* Ngày – đêm: 1 ngày làng = DAY_MINUTES phút thật, bắt đầu lúc START_HOUR (server là đồng hồ chung) */
+  const CLOCK = { DAY_MINUTES: 12, START_HOUR: 9 };
+
   /* ---- Thử thách nâng cao: cấp 2 (màu sắc) và cấp 3 (chỉnh a, D) ---- */
   const COLORS = { red: [620, 700, 'đỏ'], green: [495, 570, 'lục'], blue: [450, 495, 'lam'] };
   const PUZZLES = [
@@ -196,7 +227,7 @@
   ];
 
   return {
-    PUZZLES, COLORS, checkPuzzle, BADGES,
+    PUZZLES, COLORS, checkPuzzle, BADGES, BENCHES, SEATS, benchFacing, LANTERNS, FAUNA, CLOCK,
     TILE, W, H, grid: g, tileAt, isSolid, blocked, STAGES, NPCS, npcById, PLACES, LIMITS, DEFAULT_LOOK,
     STATION: { x: px(34), y: px(8), r: 170 },
     SPAWN: { x: px(31) + 16, y: px(24) }
