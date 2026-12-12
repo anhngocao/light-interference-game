@@ -188,7 +188,8 @@ function standUp(p) {
 function endHold(leaderId, reason) {
   const L = players.get(leaderId); if (!L || !L.hold) return;
   const fid = L.hold, F = players.get(fid);
-  L.hold = null; if (F) F.heldBy = null;
+  L.hold = null;
+  if (F) { F.heldBy = null; F.moving = false; F.lastMove = Date.now(); if (F.sock) F.sock.emit('snap', { x: F.x, y: F.y }); }   // trả quyền điều khiển: client khớp đúng vị trí server
   io.emit('hold', { a: leaderId, b: fid, on: false, reason });
 }
 /* Hai người quay mặt vào nhau, kéo sát lại, đứng yên ~3 giây; server giữ toạ độ để mọi máy thấy giống nhau */
@@ -261,7 +262,7 @@ io.on('connection', socket => {
     const x = +m.x, y = +m.y;
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
     const now = Date.now();
-    if (p.sit || now < p.frozenUntil) return;      // đang ngồi hoặc đang ôm: vị trí do server giữ
+    if (p.sit || p.heldBy || now < p.frozenUntil) return;      // đang ngồi / đang bị dắt / đang ôm: vị trí do server giữ
     const dt = Math.min(1, (now - p.lastMove) / 1000);
     p.lastMove = now;
     if (Math.hypot(x - p.x, y - p.y) > MAX_SPEED * dt + 16 || World.blocked(x, y)) {
@@ -410,6 +411,7 @@ io.on('connection', socket => {
       return socket.emit('toast', { type: 'err', text: 'Hiện chưa thể dắt tay bạn ấy.' });
     if (dist(p, t) > 80) return socket.emit('toast', { type: 'err', text: 'Hãy lại gần hơn để dắt tay.' });
     p.hold = t.id; t.heldBy = p.id; p.holdUntil = now + HOLD_MS; p.holdCd = now + 1500;
+    t.holdSide = t.x >= p.x ? 1 : -1; t.holdTick = now; t.farT = 0; t.moving = false;     // người được dắt đứng ở phía họ đang đứng
     io.emit('hold', { a: p.id, b: t.id, on: true, until: HOLD_MS, an: p.name, bn: t.name });
   });
   on('hold:stop', () => { if (!p) return; if (p.hold) endHold(p.id, 'leader'); else if (p.heldBy) endHold(p.heldBy, 'follower'); });
@@ -478,6 +480,40 @@ setInterval(() => {
   io.volatile.emit('state', [...players.values()].map(q =>
     [q.id, Math.round(q.x * 10) / 10, Math.round(q.y * 10) / 10, q.dir, q.moving ? 1 : 0, q.sit ? 1 : 0]));
 }, 66);
+/* ---- Dắt tay: SERVER điều khiển người được dắt đi sát cạnh người dắt (vai kề vai) rồi phát vị trí cho mọi máy.
+ *      Nhờ vậy cả hai màn hình đều thấy cùng một vị trí (trước đây mỗi máy tự tính nên lệch nhau). ---- */
+const HOLD_GAP = 22;                    // khoảng cách tâm hai nhân vật khi nắm tay (gần như vai kề vai)
+function holdTarget(L, F) {
+  const vx = L.dir === 'right' ? 1 : L.dir === 'left' ? -1 : 0, side = F.holdSide || 1, c = [];
+  if (vx !== 0 && L.moving) c.push([L.x - vx * HOLD_GAP, L.y + 1]);            // đi ngang: người kia bước ngay sau, kề vai
+  c.push([L.x + side * HOLD_GAP, L.y], [L.x - side * HOLD_GAP, L.y], [L.x, L.y + HOLD_GAP], [L.x, L.y - HOLD_GAP]);
+  for (const q of c) if (!World.blocked(q[0], q[1])) return q;
+  return null;
+}
+setInterval(() => {
+  const now = Date.now();
+  for (const L of players.values()) {
+    if (!L.hold) continue;
+    const F = players.get(L.hold); if (!F) continue;
+    const dt = Math.min(0.1, (now - (F.holdTick || now)) / 1000); F.holdTick = now;
+    const tgt = holdTarget(L, F); let moved = 0;
+    if (tgt) {
+      const dx = tgt[0] - F.x, dy = tgt[1] - F.y, d = Math.hypot(dx, dy);
+      if (d > 0.8) {
+        const step = Math.min(d, (d > 60 ? 220 : 140) * dt);                   // nhanh hơn người dắt một chút để luôn đuổi kịp
+        const nx = F.x + dx / d * step, ny = F.y + dy / d * step;
+        let mx = F.x, my = F.y;
+        if (!World.blocked(nx, F.y)) mx = nx;
+        if (!World.blocked(mx, ny)) my = ny;
+        moved = Math.hypot(mx - F.x, my - F.y); F.x = mx; F.y = my;
+      }
+    }
+    F.farT = dist(F, L) > 110 ? (F.farT || 0) + dt : 0;                       // kẹt vật cản quá lâu thì tự buông
+    if (F.farT > 1.5) { endHold(L.id, 'range'); continue; }
+    F.dir = L.dir; F.moving = moved > 0.3; F.lastMove = now;                   // cùng hướng nhìn với người dắt
+  }
+}, 33);
+
 /* Dắt tay tự kết thúc sau 12 giây hoặc khi hai người cách nhau quá xa; lời mời ôm quá hạn thì xoá */
 setInterval(() => {
   const now = Date.now();
