@@ -395,7 +395,8 @@ function applyRoster(r) {
 socket.on('roster', applyRoster);
 socket.on('state', list => {
   for (const [id, x, y, dir, mv, sit] of list) {
-    const o = players.get(id); if (!o || (me && id === me.id)) continue;
+    const o = players.get(id); if (!o) continue;
+    if (me && id === me.id) { if (heldBy) { me.tx = x; me.ty = y; me.dir = dir; me.moving = !!mv; } continue; }   // đang bị dắt: vị trí của mình do SERVER quyết định
     o.tx = x; o.ty = y; o.dir = dir; o.moving = !!mv; o.sit = !!sit;
   }
 });
@@ -436,7 +437,7 @@ socket.on('hold', h => {
   const mineA = me && h.a === me.id, mineB = me && h.b === me.id;
   if (h.on) {
     holds.set(h.b, { leader: h.a, until: performance.now() + h.until });
-    if (mineA) holding = h.b; if (mineB) heldBy = h.a;
+    if (mineA) holding = h.b; if (mineB) { heldBy = h.a; me.tx = me.x; me.ty = me.y; }
     holdStuck = 0; if (!me || Math.hypot(me.x - (players.get(h.a) || me).x, me.y - (players.get(h.a) || me).y) < 400) Sfx.hold();
     if (mineA) toast('Bạn đang dắt tay ' + h.bn + '. Nhấn F để thả.', 'ok');
     if (mineB) toast(h.an + ' đang dắt tay bạn. Nhấn X để buông.', 'ok');
@@ -492,15 +493,23 @@ function drawHearts(now) {
   }
   ctx.globalAlpha = 1;
 }
-function drawHolds(t) {                                           // hai bàn tay nắm vào nhau
+function holdPartner(o) {
+  for (const [fid, h] of holds) { if (o.id === fid) return players.get(h.leader); if (o.id === h.leader) return players.get(fid); }
+  return null;
+}
+function drawHolds(t) {                                           // nắm tay tự nhiên: không có dây, hai bàn tay chạm nhau ở giữa
   for (const [fid, h] of holds) {
     const A = players.get(h.leader), B = players.get(fid); if (!A || !B) continue;
-    const sg = (B.x - A.x) >= 0 ? 1 : -1, x1 = A.x + sg * 9, y1 = A.y + 2, x2 = B.x - sg * 9, y2 = B.y + 2;
-    ctx.lineCap = 'butt'; ctx.strokeStyle = '#251b2e'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
-    ctx.strokeStyle = '#f1c27d'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
-    ctx.fillStyle = '#f1c27d'; ctx.fillRect(Math.round(x1) - 2, Math.round(y1) - 2, 4, 4); ctx.fillRect(Math.round(x2) - 2, Math.round(y2) - 2, 4, 4);
-    const mx = (x1 + x2) / 2, my = (y1 + y2) / 2 - 16 - Math.abs(Math.sin(t * 3)) * 3;
-    ctx.fillStyle = '#ff6f91'; HEART.forEach((row, ry) => { for (let rx = 0; rx < 7; rx++) if (row[rx] === '#') ctx.fillRect(Math.round(mx - 3 + rx), Math.round(my + ry), 1, 1); });
+    const dx = B.x - A.x, dy = B.y - A.y, horiz = Math.abs(dx) >= Math.abs(dy), sg = dx >= 0 ? 1 : -1;
+    const bob = (A.moving || B.moving) ? Math.round(Math.sin(t * 9)) : 0;
+    const mx = (A.x + B.x) / 2 + (horiz ? 0 : 7), my = (A.y + B.y) / 2 - 7 + bob;
+    for (const [P, side] of [[A, sg], [B, -sg]]) {
+      const sx = horiz ? P.x + side * 7 : P.x + 7, sy = P.y - 17, sleeve = Art.TOPC[(P.look || {}).topColor] || '#2f62bd';
+      ctx.lineCap = 'butt'; ctx.strokeStyle = '#251b2e'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(mx, my); ctx.stroke();
+      ctx.strokeStyle = sleeve; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(mx, my); ctx.stroke();
+    }
+    ctx.fillStyle = '#251b2e'; ctx.fillRect(Math.round(mx) - 3, Math.round(my) - 3, 6, 6);
+    ctx.fillStyle = '#f1c27d'; ctx.fillRect(Math.round(mx) - 2, Math.round(my) - 2, 4, 4);
   }
 }
 const nearPlayer = () => {
@@ -1029,20 +1038,12 @@ function update(dt) {
       if ((dx || dy) && now - lastStand > 450) { lastStand = now; socket.emit('stand'); }
     } else if (frozen) {
       me.moving = false;
-    } else if (heldBy) {                                               // bị dắt tay: tự đi theo người dắt (server vẫn kiểm tra tốc độ + va chạm)
-      const L = players.get(heldBy);
-      if (!L) { heldBy = null; updateHoldBar(); }
+    } else if (heldBy) {                                               // bị dắt tay: vị trí do SERVER quyết định (cùng một nguồn cho mọi màn hình), máy mình chỉ nội suy cho mượt
+      if (!players.get(heldBy)) { heldBy = null; updateHoldBar(); }
       else {
-        const ddx = L.x - me.x, ddy = L.y - me.y, d = Math.hypot(ddx, ddy);
-        me.dir = Math.abs(ddx) > Math.abs(ddy) ? (ddx > 0 ? 'right' : 'left') : (ddy > 0 ? 'down' : 'up');
-        if (d > 36) {
-          const ux = ddx / d, uy = ddy / d, sp = SPEED * (isWaterT(tileUnder(me)) ? 0.7 : 1), ox = me.x, oy = me.y;
-          const nx = me.x + ux * sp * dt; if (!World.blocked(nx, me.y)) me.x = nx;
-          const ny = me.y + uy * sp * dt; if (!World.blocked(me.x, ny)) me.y = ny;
-          me.moving = true;
-          holdStuck = Math.hypot(me.x - ox, me.y - oy) < 0.05 ? holdStuck + dt : 0;
-          if (holdStuck > 1.2) { holdStuck = 0; socket.emit('hold:stop'); }   // vướng vật cản thì tự buông
-        } else { me.moving = false; holdStuck = 0; }
+        if (me.tx === undefined) { me.tx = me.x; me.ty = me.y; }
+        const kk = Math.min(1, dt * 14);
+        me.x += (me.tx - me.x) * kk; me.y += (me.ty - me.y) * kk;
       }
     } else {
       me.moving = !!(dx || dy);
@@ -1056,7 +1057,7 @@ function update(dt) {
     }
     footsteps(me, dt, true);
     const sig = `${me.moving}|${me.dir}|${Math.round(me.x)}|${Math.round(me.y)}`;
-    if (!mySeat && !frozen && sig !== lastSent && now - lastSendAt > 50) {
+    if (!mySeat && !frozen && !heldBy && sig !== lastSent && now - lastSendAt > 50) {
       socket.emit('move', { x: me.x, y: me.y, dir: me.dir, moving: me.moving });
       lastSent = sig; lastSendAt = now;
     }
@@ -1314,6 +1315,7 @@ function drawActor(o, t, isNpc) {
   const seated = !isNpc && (o === me ? !!mySeat : !!o.sit);
   if (!isNpc && o.moving && !seated) frame = [1, 0, 2, 0][Math.floor(t * 8) % 4];
   if (!isNpc && o.emote && o.emote.e === 1 && o.emote.until > now) { arm = 1 + (Math.floor(t * 6) % 2); if (!seated) dir = 'down'; }   // vẫy tay: cánh tay thật sự giơ lên vẫy qua lại
+  if (!arm && !isNpc && !seated) { const hp = holdPartner(o); if (hp) { const ddx = hp.x - o.x; if (Math.abs(ddx) >= Math.abs(hp.y - o.y)) arm = ddx > 0 ? 3 : 4; } }   // đang nắm tay: tay phía bạn đưa ra
   const hug = isNpc ? null : hugs.get(o.id);
   if (hug && hug.until > now) {                                 // ôm: quay mặt vào nhau, nghiêng đầu, nhắm mắt cười
     const q = players.get(hug.partner);

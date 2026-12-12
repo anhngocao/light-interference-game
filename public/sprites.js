@@ -91,7 +91,8 @@ function makeSprite(L, dir, frame, blink, arm) {   // blink: mắt nhắm · arm
     if (!(L.acc === 2 && back)) {
       R(2, 10, 12, 9, OUT);
       for (const x of [3, 12]) {
-        if (arm && x === 12) continue;               // tay phải đang giơ lên vẫy
+        if ((arm === 1 || arm === 2 || arm === 3) && x === 12) continue;   // tay phải giơ vẫy (1,2) hoặc đang nắm tay bạn (3)
+        if (arm === 4 && x === 3) continue;                                // tay trái đang nắm tay bạn
         if (coat) R(x, 12, 1, 5, '#f4f6fb');
         else if (tee) { R(x, 12, 1, 2, topC); R(x, 14, 1, 3, skin); }
         else { R(x, 12, 1, 4, topC); R(x, 16, 1, 1, topD); }
@@ -139,7 +140,7 @@ function makeSprite(L, dir, frame, blink, arm) {   // blink: mắt nhắm · arm
       R(4, 9, 1, 1, 'rgba(240,120,120,.0)');
     }
     hatTop(false);
-    if (arm) {                                                        // cánh tay thực sự giơ lên và vẫy qua lại
+    if (arm === 1 || arm === 2) {                                     // cánh tay thực sự giơ lên và vẫy qua lại
       const sl = coat ? '#f4f6fb' : topC, fa = tee ? skin : sl;
       R(11, 11, 4, 2, sl);
       if (arm === 1) { R(14, 7, 2, 5, fa); R(14, 4, 2, 3, skin); R(13, 5, 1, 2, skin); }
