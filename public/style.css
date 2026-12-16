@@ -239,3 +239,32 @@ body.paused .pl-note { animation: none; color: var(--muted); }
 #hud-right > .panel { min-width: 0; overflow: hidden; }
 #hud-right h2 { font-size: 19px; }
 #clock { overflow: hidden; text-overflow: ellipsis; }
+/* Giao diện thanh thông báo chạy ngang */
+#top-marquee {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 30px;
+  background: rgba(15, 20, 35, 0.65);
+  backdrop-filter: blur(4px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.15);
+  color: #ffe8a3;
+  font-size: 14px;
+  line-height: 30px;
+  overflow: hidden;
+  z-index: 9999;
+  pointer-events: none;
+}
+
+.marquee-track {
+  display: inline-block;
+  white-space: nowrap;
+  padding-left: 100%;
+  animation: scroll-marquee 18s linear infinite;
+}
+
+@keyframes scroll-marquee {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(-100%); }
+}
